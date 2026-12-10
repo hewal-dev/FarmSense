@@ -5,7 +5,7 @@
   Alle Werte sind optional; fehlt ein Eintrag, gilt der hier gezeigte Standard.
 -->
 <FarmSense>
-	<!-- Mehr Logausgaben (nur zur Fehlersuche). Fuer den Diagnose-Durchlauf: true -->
+	<!-- Mehr Logausgaben (nur zur Fehlersuche) -->
 	<LogDebug>false</LogDebug>
 
 	<!-- ===== Ernten mit E ===== -->

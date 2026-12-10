@@ -53,7 +53,7 @@ FarmSense - Crop Info and Harvest with E
 [heading][color=#e8892a]Requirements[/color][/heading]
 
 [list]
-[*]7 Days to Die V3.3.0 (b18)
+[*]7 Days to Die V3.3 - V3.5
 [*]Easy Anti-Cheat must be disabled
 [*]No additional dependency download is required
 [*]Harmony is provided by the game itself in [b]Mods/0_TFP_Harmony[/b]. This package contains [b]no[/b] Harmony DLL, and it must not be added manually
@@ -157,7 +157,7 @@ Conflicts are possible with mods that rewrite the crop blocks, replace the plant
 [b]Please read this section before reporting a problem.[/b]
 
 [list]
-[*][b]Multiplayer has not been play-tested yet.[/b] The harvest request is sent from the client to the host or server, and the wild growth system runs on the hosting side. Install the same version on the host or server and on every client.
+[*][b]Multiplayer:[/b] Dedicated server E-harvest has been play-tested (single client). Install the same version on the host or server and on every client.
 [*][b]Experience and challenge progress[/b] for harvesting are not credited by the [b]E[/b] harvest yet. Use the normal melee harvest if you need quest or challenge progress.
 [*][b]Biome decoration[/b] for wild crops only applies to worlds generated with the mod installed. Existing worlds use the regrowth system instead.
 [*][b]Creative menu:[/b] placing a plant places the wild variant of that plant, which yields the wild amounts.

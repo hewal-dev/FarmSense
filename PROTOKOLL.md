@@ -1,7 +1,8 @@
 # FarmSense – Arbeitsprotokoll (Fortsetzung durch jede Session)
 
-**Stand:** 2026-10-24 · Version **1.0.3** — **veröffentlicht** (GitHub-Release `v1.0.3`, Nexus-Dateizeile 1.0.3) · Status: **im Livetest bestätigt** (Wachstumsfeld, E-Ernte, Wildwuchs, Vanilla-Erntemengen)
-**Neuester Stand (2026-10-17):** **Samen-Fix §4ae** — die Harvest-Schleife von `GameUtils.HarvestOnAttack` hat Basis-Faktor **0**, nur die Destroy-Schleife **1**; die Mod nutzte für beide 1 und gab dadurch **dreifach** Samen (1,5 statt 0,5 je Beet-Pflanze). Behoben, Version **1.0.3** gebaut und in den Livetest synchronisiert; In-Game-Gegenprobe offen.
+**Stand:** 2026-11-16 · Version **1.0.4** (gebaut; **DServer-Ernte im Spiel bestätigt**; zweiter Client offen) · letzte **veröffentlichte** Version: 1.0.3
+**Neuester Stand (2026-11-16):** **Dedicated-Server-Ernte §4ag** — auf dem eigenen DServer fielen die Erträge auf den Boden: der Client schickt die Ernte-Anfrage, der Server entfernt den Block, konnte dem entfernten Spieler aber keine Items ins Inventar geben (`GameUtils.collectHarvestedItem` arbeitet ausschließlich auf dem `EntityPlayerLocal`, Inventar-Sync läuft nur Client → Server). **1.0.4:** Server bestätigt die Ernte, der Client vergibt die Items selbst. Gebaut, Harmony 6/6, **im Spiel auf dem DServer bestätigt** (20:40, Baumwolle + Chrysantheme je 2, kein Boden-Drop) — zweiter Client (Bianca) noch offen.
+**Vorheriger Stand (2026-10-17):** **Samen-Fix §4ae** — die Harvest-Schleife von `GameUtils.HarvestOnAttack` hat Basis-Faktor **0**, nur die Destroy-Schleife **1**; die Mod nutzte für beide 1 und gab dadurch **dreifach** Samen (1,5 statt 0,5 je Beet-Pflanze). Behoben, Version **1.0.3** gebaut und in den Livetest synchronisiert; In-Game-Gegenprobe offen.
 **Arbeitsordner:** `/home/hewal/Hermes/7d2d-v3-mods/FarmSense/` · **Livetest:** `/home/hewal/7 Days/0 einzelne mods/FarmSense/`
 **Spielversion (Belege):** V 3.3.0 (b18), Linux/Mono
 
@@ -1080,6 +1081,124 @@ neu laden, Name prüfen.
   8 Laufzeitdateien, **SHA-256 `e1e3aea71fcfb89b2c0f37fddbc223f2acaba8f377c84cfa96b0504fecf5250f`**,
   `validate_release_zip.py` → **PASS**, DLL im Archiv mit identischem Hash, keine Harmony-DLL.
   Dasselbe Archiv liegt als GitHub-Release-Asset (24.727 Bytes) — die beiden Kopien sind vergleichbar.
+
+## 4ag. Ernte auf dem Dedicated Server landete auf dem Boden — Client vergibt die Items (2026-11-16, Version 1.0.4)
+
+**Hewals Befund:** Im Solo-/Host-Spiel erntet die E-Taste korrekt ins Inventar; auf dem eigenen
+Dedicated Server (`/home/hewal/7dtd-server`, Welt „Fadocuhi Mountains", Save „Hewal solo sledge",
+Port 26900) fallen die Erträge stattdessen **auf den Boden**.
+
+**Korrektur am Vorbefund aus der Übergabe:** Dort stand, der Netzwerkweg
+(`NetPackageFarmSenseHarvest`) werde „gar nicht benutzt", gestützt auf **0** Zeilen „Ernte-Anfrage an
+Server gesendet" im Client-Log. Diese Prüfung war **ungültig**: die Live-`Config.xml` hatte
+`LogDebug=false`, also schrieb die Mod überhaupt keine Zeilen. Tatsächlich funktioniert der Paketweg:
+
+* `NetPackageManager` baut seine Tabelle im `.cctor` per
+  `ReflectionHelpers.FindTypesImplementingBase(typeof(NetPackage), …)` und registriert damit **jeden**
+  geladenen `NetPackage`-Typ automatisch (Schlüssel = `Type.Name`). Zeitpunkt belegt: im Client-Log
+  stehen die Mod-Ladezeilen bei 8.529, „NetPackageManager Init" erst bei 8.945; im Server-Log 0.685
+  vs. 1.071. Eine eigene Registrierung ist nicht nötig (und existiert im Code auch nicht).
+* `NetPackage.write` schreibt `GetPackageId(GetType())` als `uint16`; `ParsePackage` löst die ID über
+  den vom Server gesendeten Namensindex (`IdMappingsReceived`) auf. Richtungsprüfung in
+  `ConnectionManager::ProcessPackages`: der **Server** verwirft Pakete mit `PackageDirection.ToClient`
+  (Konstante `ldc.i4.2`), der **Client** solche mit `ToServer` (`ldc.i4.1`) — `Both` (0) passiert beide
+  Seiten, deshalb ist die bestehende Anfrage unverändert zulässig.
+
+**Ursache (IL der installierten V 3.4.0 b10, `ikdasm Assembly-CSharp.dll`):**
+
+1. `Block.OnBlockActivated(string, WorldBase, Vector3i, BlockValue, EntityPlayerLocal)` und seine
+   Überladungen sind **client-seitig** (Aufrufer z. B. `BlockLauncher::OnBlockActivated`,
+   `Block::PickupOrDrop`). Der Client führt das Kommando „Ernten" aus und schickt die Anfrage.
+2. Server: `ProcessPackage` → `HarvestNow(…, EntityPlayer remote)` → `player as EntityPlayerLocal`
+   ist **null** → `GetHeldActionData(null)` liefert nichts → `GameUtils.collectHarvestedItem` wird
+   übersprungen → `Deliver(..., local = null, …)` fällt durch bis
+   `GameManager.Instance.ItemDropServer(...)` (1.0.3, `src/HarvestLogic.cs` alte Fassung `:331-361`)
+   ⇒ **Item liegt auf dem Boden.**
+3. **Es gibt keinen Server-Weg ins Inventar eines entfernten Spielers** (neu belegt):
+   * `GameUtils.collectHarvestedItem` arbeitet ausschließlich auf dem `EntityPlayerLocal`:
+     `actionData.invData.holdingEntity` → `isinst EntityPlayerLocal` → `LocalPlayerUI.GetUIForPlayer(…)`
+     → `xui.PlayerInventory.AddItem(itemStack)`; fällt das aus, ruft **Vanilla selbst**
+     `GameManager.ItemDropServer` (Boden). Danach `QuestEventManager.HarvestedItem(…)` und
+     `Progression.AddLevelExp(…, "_xpFromHarvesting", …)`. Ohne lokalen Spieler ist die Methode
+     fachlich nicht ausführbar.
+   * Ein Inventar-Abgleich **Server → Client existiert nicht**: `NetPackagePlayerInventory`
+     (`get_PackageDirection` = 1, `ProcessPackage` schreibt in `Sender.latestPlayerData`) läuft nur
+     Client → Server; Aufrufer ist `GameManager::doSendLocalInventory` über
+     `updateSendClientPlayerPositionToServer`. Ein `bag.AddItem` auf dem Server hätte den Client also
+     nie erreicht.
+   * `Entity::OnBagModified` (der einzige `NetPackageBag`-Aufrufer) sendet **nur wenn nicht Server**
+     (`ConnectionManager::get_IsServer` → `ret`), gedacht für Loot-Säcke.
+
+**Fix 1.0.4 (kleinster tragfähiger Weg, Vanilla-Muster „Client besitzt sein Inventar"):**
+
+| Schritt | Ort | Was |
+|---|---|---|
+| 1 | Client `HarvestLogic.Activate` | `IsConnected && !IsServer` → `NetPackageFarmSenseHarvest` (unverändert) |
+| 2 | Server `NetPackageFarmSenseHarvest.ProcessPackage` | Spieler + Block prüfen, Missbrauchsschutz 25 (5 m) → `HarvestLogic.HarvestRemoteServer` |
+| 3 | Server `HarvestRemoteServer` | Erntbarkeit prüfen → `Audio.Manager.BroadcastPlay(pos, "plantdestroy", 0)` (auf dem DServer hören es die Clients; `PlaySoundAtPositionClient` ist dort wirkungslos) → `SetBlockRPC(Air)` → `ClientInfoCollection::ForEntityId` + `ClientInfo::SendPackage(NetPackageFarmSenseHarvestDone)` |
+| 4 | Client `NetPackageFarmSenseHarvestDone.ProcessPackage` | eigener Spieler per `world.GetEntity(id) as EntityPlayerLocal`, Fallback `GetPrimaryPlayer()` → `HarvestLogic.ApplyLocalGrant` |
+| 5 | Client `ApplyLocalGrant` | `BlockValue((uint)blockType)` → **derselbe** `GrantDropsVanilla`-Pfad wie Solo (`collectHarvestedItem` → Inventar, Popup, XP), sonst `CollectDrops` + `Deliver` |
+
+`HarvestNow` vergibt für einen **nicht** lokalen Spieler bewusst **keine** Items mehr und lässt den
+Block stehen (statt Boden-Drop) — dieser Fall läuft jetzt über Schritt 2–5. Solo/Host unverändert
+(`local != null` → `GrantToLocal`). Erntemengen unangetastet (Harvest-Basis **0**, Destroy-Basis **1**,
+§4ae bleibt gültig); nur `HarvestLogic.cs`, `NetPackageFarmSenseHarvest.cs` und neu
+`NetPackageFarmSenseHarvestDone.cs` geändert.
+
+**Diagnose (bleibt, gated durch `LogDebug`)**: `[FarmSense][DIAG]`-Zeilen an genau den
+Entscheidungsstellen — `Activate` (Client/lokal, `isConnected`/`isServer`), `Ernte-Anfrage an Server
+gesendet`, serverseitig `Ernte entfernt … Bestaetigung an Client gesendet`, `Grant … :
+collectHarvestedItem` vs. `… -> Ausweich-Pfad Deliver`, und in `Deliver` die Stufe
+(`Inventar (XUiM)` / `Rucksack (Bag)` / `BODEN (ItemDropServer)`) samt `local=`/`ui=`/`bag=`/Spielertyp.
+
+**Prüfstand (16.11.2026):** Build fehlerfrei · `[FarmSense] Version 1.0.4` im Binary (`strings -el`) ·
+**Harmony-Probe 6/6** („ALLE PATCHES AUFLOESBAR UND ANGEWENDET") · Typerefs gegen `Assembly-CSharp`
+aufgelöst (`ClientInfo`, `ClientInfoCollection`, `Audio.Manager`, `NetPackageDirection`) · IL der
+gebauten DLL geprüft (`HarvestRemoteServer` → `ForEntityId` + `SendPackage`; `HarvestNow` ohne
+`ItemDropServer`; `ItemDropServer` nur noch im `Deliver`-Notausgang) · DLL SHA-256
+`54a2286ce401990d23516838206206a001bdef4f5d4d0b9d6c0402668f149b57` · Sync in den Livetest
+(Trockenlauf ohne Löschungen, Ziel-Hash identisch) · **Server neu gestartet und lädt 1.0.4**
+(`server.log` 20:34:51, Config geladen, Register 131 Blöcke).
+
+**Spieltest auf dem Dedicated Server (16.11.2026, 20:40, Xeruga/Fadocuhi Mountains): bestanden.**
+Hewal ist als **einziger, entfernter** Client beigetreten (genau der Fall, der vorher auf den Boden
+warf) und hat zwei reife Pflanzen per E geerntet — Baumwolle (`plantedCotton3Harvest`, 96/38/−347) und
+Chrysantheme (`plantedChrysanthemum3Harvest`, 97/38/−360). Belege, jeweils beide Seiten:
+
+```
+Client 20:40:18  [DIAG] Activate plantedCotton3Harvest … | isConnected=True isServer=False -> Client: Anfrage an Server
+Client 20:40:18  [DIAG] Ernte-Anfrage an Server gesendet: 96, 38, -347
+Server 20:40:18  [DIAG] Ernte entfernt fuer Spieler 171 bei 96, 38, -347 (plantedCotton3Harvest) -> Bestaetigung an Client gesendet
+Client 20:40:18  [DIAG] Ernte-Bestaetigung: plantedCotton3Harvest … -> Items in das Inventar von Spieler 171
+Client 20:40:18  [DIAG] Grant resourceCropCottonPlant x2: collectHarvestedItem (Inventar/Popup/XP)
+Client 20:40:18  [FarmSense] Ernte plantedCotton3Harvest: resourceCropCottonPlant x2
+```
+(analog 20:40:21 für die Chrysantheme). Zählung im Log: **2** „Ernte-Anfrage gesendet", **2**
+„Ernte entfernt … Bestaetigung an Client gesendet", **2** „Grant …: collectHarvestedItem",
+**0** „BODEN (ItemDropServer)", **0** „Ausweich-Pfad Deliver", **0** „kein ClientInfo", **0** Fehler und
+Warnungen. Erntemenge unverändert (2 Baumwolle bzw. 2 Chrysantheme, `wildCropsHarvest`-Faktor 2 wie in
+§4o/§4ae) — der Fix ändert nur den Weg der Items, nicht die Menge.
+
+**Gegenprobe „Ernten per Schlagen" (Vanilla-Pfad, 16.11.2026, 20:43, gleicher DServer-Save): bestanden.**
+Hewal hat zwei reife Baumwollpflanzen **per Schlag** geerntet — einmal mit Steinaxt, einmal mit bloßer
+Hand. Belegt durch den Vanilla-Haken der Mod (Schadensskalierung des echten Treffers = Vanilla-Rechnung):
+
+```
+20:43:54 [DIAG] Abgabe (Vanilla-Schlag): resourceCropCottonPlant x2 prob=1 Hand=meleeToolRepairT0StoneAxe Schadensskalierung=an -> vergeben
+20:43:56 [DIAG] Abgabe (Vanilla-Schlag): resourceCropCottonPlant x2 prob=1 Hand=meleeHandPlayer            Schadensskalierung=an -> vergeben
+```
+
+Beide Wege liefern **2 Baumwolle** wie im Sollwert-Modell (§4o): Der Schlag-Pfad wird von der Mod nicht
+angefasst (`GameUtils.HarvestOnAttack` mit `bKilled`, Werkzeug-/Perk-Skalierung an), die E-Ernte daneben
+ebenfalls 2. Keine `BODEN`-/`Ausweich-Pfad`-Zeilen, keine Warnungen.
+
+**Noch offen:** (a) **zweiter Client** (Bianca) gleichzeitig — derselbe Codepfad, nur andere entityId,
+aber nicht separat bestätigt; (b) `LogDebug` steht für diese Tests noch auf **true** und muss vor einem
+Release auf `false` (Build + Sync), danach Release-ZIP + Nexus/GitHub-Update.
+**Bewusste Bewertung:** Der Fix verlagert die Item-Vergabe auf den Client — genau das Vanilla-Modell
+(der Server hält nur eine Kopie des Inventars, `doSendLocalInventory`). Der Server bleibt für
+Blockentfernung und Distanzprüfung autoritativ; ein manipulierter Client könnte sich Items geben, was er
+in Vanilla über sein Inventar ohnehin kann.
 
 ## 5. Testanleitung (offen – von Hewal durchzuführen)
 

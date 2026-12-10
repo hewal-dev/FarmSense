@@ -43,19 +43,31 @@ namespace FarmSense
             try
             {
                 if (_world == null) return;
-                if (!ConnectionManager.Instance.IsServer) return;
+                if (ConnectionManager.Instance == null || !ConnectionManager.Instance.IsServer) return;
 
                 EntityPlayer player = _world.GetEntity(playerEntityId) as EntityPlayer;
-                if (player == null) return;
+                if (player == null)
+                {
+                    HarvestLogic.Diag("Ernte-Anfrage: Spieler " + playerEntityId + " nicht gefunden");
+                    return;
+                }
 
                 BlockValue bv = _world.GetBlock(blockPos);
                 if (bv.isair) return;
 
                 // Missbrauchsschutz: nur in der Naehe des Spielers ernten
                 float dist = (player.position - blockPos.ToVector3()).sqrMagnitude;
-                if (dist > 25f) return;
+                if (dist > 25f)
+                {
+                    HarvestLogic.Diag("Ernte-Anfrage abgelehnt (Entfernung " + dist.ToString("0.0")
+                        + " > 25) von Spieler " + playerEntityId);
+                    return;
+                }
 
-                HarvestLogic.HarvestNow(_world, blockPos, bv, player);
+                // Block entfernen + Ernte beim Client bestaetigen. Die Items vergibt der Client selbst –
+                // auf dem Server gibt es fuer einen entfernten Spieler keine ItemActionData/UI und
+                // damit keinen Weg ins Inventar (1.0.3 warf sie deshalb auf den Boden).
+                HarvestLogic.HarvestRemoteServer(_world, blockPos, bv, player);
             }
             catch (Exception e)
             {

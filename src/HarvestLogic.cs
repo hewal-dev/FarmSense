@@ -52,24 +52,38 @@ namespace FarmSense
             World world = worldBase as World;
             if (world == null) return false;
 
-            bool isClientOnly = ConnectionManager.Instance != null
-                && ConnectionManager.Instance.IsConnected
-                && !ConnectionManager.Instance.IsServer;
+            bool connected = ConnectionManager.Instance != null && ConnectionManager.Instance.IsConnected;
+            bool isServer = ConnectionManager.Instance != null && ConnectionManager.Instance.IsServer;
+            bool isClientOnly = connected && !isServer;
+
+            string blockName = (bv.Block != null) ? bv.Block.GetBlockName() : bv.type.ToString();
+            Diag("Activate " + blockName + " bei " + pos.ToString()
+                + " | isConnected=" + connected + " isServer=" + isServer
+                + " -> " + (isClientOnly ? "Client: Anfrage an Server" : "lokal ausfuehren"));
 
             if (isClientOnly)
             {
-                // Multiplayer-Client: Ernte vom Server ausfuehren lassen
+                // Multiplayer-Client: Der Server entfernt den Block (autoritativ) und bestaetigt die Ernte
+                // mit NetPackageFarmSenseHarvestDone; die Items vergibt dieser Client danach selbst
+                // (ApplyLocalGrant). Grund: ItemActionData, LocalPlayerUI und Rucksack gibt es nur hier.
                 NetPackageFarmSenseHarvest pkg = NetPackageManager.GetPackage<NetPackageFarmSenseHarvest>()
                     .Setup(player.entityId, pos);
                 ConnectionManager.Instance.SendToServer(pkg);
-                if (FarmSenseMain.Config.LogDebug) Log.Out("[FarmSense] Ernte-Anfrage an Server gesendet: " + pos.ToString());
+                Diag("Ernte-Anfrage an Server gesendet: " + pos.ToString());
                 return true;
             }
 
             return HarvestNow(world, pos, bv, player);
         }
 
-        /// <summary>Eigentliche Ernte – laeuft auf Server/Host.</summary>
+        /// <summary>
+        /// Ernte im Einzelspieler und auf dem Host: Der Erntende ist der lokale Spieler, also laeuft
+        /// alles ueber den Vanilla-Weg (Inventar, Popup, XP) und der Block wird entfernt.
+        /// <para>Auf einem entfernten Spieler (Dedicated Server) gibt es keine ItemActionData und keinen
+        /// UI-Zugriff; dann wird hier <b>nichts</b> vergeben und der Block bleibt stehen – dieser Fall
+        /// laeuft ueber <see cref="HarvestRemoteServer"/> plus <see cref="ApplyLocalGrant"/>, damit die
+        /// Items nicht mehr auf dem Boden landen (Verhalten bis 1.0.3).</para>
+        /// </summary>
         public static bool HarvestNow(World world, Vector3i pos, BlockValue bv, EntityPlayer player)
         {
             if (world == null) return false;
@@ -79,8 +93,8 @@ namespace FarmSense
             Block b = current.Block;
             if (b == null) return false;
 
-            // Sicherheitsnetz fuer alle Aufrufer (auch den MP-Pfad ueber NetPackageFarmSenseHarvest):
-            // Baeume werden nie per E geerntet, nur ueber die normale Schlag-Ernte.
+            // Sicherheitsnetz fuer alle Aufrufer: Baeume werden nie per E geerntet, nur ueber die
+            // normale Schlag-Ernte.
             if (!CropRegistry.IsHarvestable(current.type))
             {
                 if (FarmSenseMain.Config != null && FarmSenseMain.Config.LogDebug)
@@ -91,38 +105,143 @@ namespace FarmSense
 
             FarmSenseConfig cfg = FarmSenseMain.Config;
             EntityPlayerLocal local = player as EntityPlayerLocal;
-
-            // 1:1 wie Vanilla ernten: eigene Nachbildung der Vanilla-Rechnung, sonst einfacher Roll.
-            bool vanillaPath = GrantDropsVanilla(world, b, current, local, player, cfg);
-            if (!vanillaPath)
+            if (local == null)
             {
-                List<ItemStack> drops = CollectDrops(world, b, current);
-                Deliver(drops, local, player, cfg);
+                Diag("HarvestNow ohne lokalen Spieler ("
+                    + (player != null ? player.GetType().Name + " entityId " + player.entityId : "null")
+                    + ") – hier werden keine Items vergeben, Block bleibt stehen.");
+                return false;
             }
 
-            // Klang wie beim Ernten durch Schlagen: das Zerstoerungs-Geraeusch des Pflanzenblocks
-            // (Material Mplants: surface_category=plant -> SoundDataNode "plantdestroy").
-            if (cfg.Harvest_PlaySound)
-            {
-                try
-                {
-                    Vector3 soundPos = pos.ToVector3() + new Vector3(0.5f, 0.5f, 0.5f);
-                    GameManager.Instance.PlaySoundAtPositionClient(soundPos, "plantdestroy",
-                        AudioRolloffMode.Logarithmic, 20, 1f);
-                }
-                catch (Exception e)
-                {
-                    if (cfg.LogDebug) Log.Warning("[FarmSense] Ernte-Sound fehlgeschlagen: " + e.Message);
-                }
-            }
+            Diag("HarvestNow lokal: " + b.GetBlockName() + " bei " + pos.ToString()
+                + " (Spieler " + local.entityId + ")");
+            GrantToLocal(world, b, current, local, player, cfg);
 
+            PlayHarvestSound(pos, cfg);
             world.SetBlockRPC(pos, BlockValue.Air);
 
             if (cfg.LogDebug)
                 Log.Out("[FarmSense] Geerntet: " + b.GetBlockName() + " bei " + pos.ToString()
-                    + (vanillaPath ? " (Vanilla-Erntepfad)" : " (eigener Roll)"));
+                    + " (lokaler Spieler, Inventar)");
             return true;
         }
+
+        /// <summary>
+        /// Ernte eines <b>entfernten</b> Spielers auf Server/Host: Der Server entfernt den Block
+        /// (autoritativ) und schickt dem erntenden Client die Bestaetigung; dieser vergibt die Items
+        /// in sein Inventar (<see cref="ApplyLocalGrant"/>). So bleibt die Ernte serverkontrolliert,
+        /// ohne dass Items auf dem Boden landen.
+        /// </summary>
+        public static bool HarvestRemoteServer(World world, Vector3i pos, BlockValue bv, EntityPlayer player)
+        {
+            if (world == null || player == null) return false;
+
+            BlockValue current = world.GetBlock(pos);
+            if (current.isair || current.type != bv.type) return false;
+
+            Block b = current.Block;
+            if (b == null) return false;
+            if (!CropRegistry.IsHarvestable(current.type)) return false;
+
+            FarmSenseConfig cfg = FarmSenseMain.Config;
+
+            PlayHarvestSound(pos, cfg);
+            world.SetBlockRPC(pos, BlockValue.Air);
+
+            ClientInfo ci = null;
+            try
+            {
+                if (ConnectionManager.Instance != null && ConnectionManager.Instance.Clients != null)
+                    ci = ConnectionManager.Instance.Clients.ForEntityId(player.entityId);
+            }
+            catch (Exception e)
+            {
+                Log.Warning("[FarmSense] Client zu Spieler " + player.entityId + " nicht gefunden: " + e.Message);
+            }
+
+            if (ci == null)
+            {
+                // Block ist weg, aber der Client erfaehrt nichts davon -> keine Items (statt Boden-Drop).
+                Log.Warning("[FarmSense] Ernte von Spieler " + player.entityId + " bei " + pos.ToString()
+                    + ": kein ClientInfo gefunden, Items nicht vergeben.");
+                return false;
+            }
+
+            ci.SendPackage(NetPackageManager.GetPackage<NetPackageFarmSenseHarvestDone>()
+                .Setup(player.entityId, pos, current.type));
+
+            Diag("Ernte entfernt fuer Spieler " + player.entityId + " bei " + pos.ToString()
+                + " (" + b.GetBlockName() + ") -> Bestaetigung an Client gesendet");
+            return true;
+        }
+
+        /// <summary>
+        /// Vom Server bestaetigte Ernte auf dem <b>Client</b>: Items aus der Drop-Tabelle in das eigene
+        /// Inventar legen. Laeuft nur hier, weil nur der Client ItemActionData, LocalPlayerUI und
+        /// Rucksack seines Spielers hat (Vanilla-Erntepfad, siehe <c>GameUtils.collectHarvestedItem</c>).
+        /// </summary>
+        public static void ApplyLocalGrant(World world, Vector3i pos, int blockType, EntityPlayerLocal local)
+        {
+            if (world == null || local == null) return;
+            FarmSenseConfig cfg = FarmSenseMain.Config;
+            if (cfg == null) return;
+
+            BlockValue bv = new BlockValue((uint)blockType);
+            Block b = bv.Block;
+            if (b == null) return;
+
+            Diag("Ernte-Bestaetigung: " + b.GetBlockName() + " bei " + pos.ToString()
+                + " -> Items in das Inventar von Spieler " + local.entityId);
+            GrantToLocal(world, b, bv, local, local, cfg);
+        }
+
+        /// <summary>Ertrag an einen lokalen Spieler vergeben (Vanilla-Rechnung, sonst Ausweich-Pfad).</summary>
+        static void GrantToLocal(World world, Block b, BlockValue bv, EntityPlayerLocal local,
+            EntityPlayer entity, FarmSenseConfig cfg)
+        {
+            // 1:1 wie Vanilla ernten: eigene Nachbildung der Vanilla-Rechnung, sonst einfacher Roll.
+            bool vanillaPath = GrantDropsVanilla(world, b, bv, local, entity, cfg);
+            if (!vanillaPath)
+            {
+                List<ItemStack> drops = CollectDrops(world, b, bv);
+                Deliver(drops, local, entity, cfg);
+            }
+        }
+
+        /// <summary>Zerstoerungs-Sound des Pflanzenblocks abspielen (auf dem Server fuer alle in Reichweite).</summary>
+        static void PlayHarvestSound(Vector3i pos, FarmSenseConfig cfg)
+        {
+            if (cfg == null || !cfg.Harvest_PlaySound) return;
+            try
+            {
+                Vector3 soundPos = pos.ToVector3() + new Vector3(0.5f, 0.5f, 0.5f);
+                bool isServer = ConnectionManager.Instance != null && ConnectionManager.Instance.IsServer;
+                if (isServer)
+                {
+                    // BroadcastPlay spielt auf einem Host lokal und schickt das Paket an alle Clients;
+                    // auf dem Dedicated Server hoeren es die Clients. PlaySoundAtPositionClient wuerde
+                    // dort nichts tun (Client-Methode auf dem Server).
+                    Audio.Manager.BroadcastPlay(soundPos, "plantdestroy", 0f);
+                }
+                else
+                {
+                    GameManager.Instance.PlaySoundAtPositionClient(soundPos, "plantdestroy",
+                        AudioRolloffMode.Logarithmic, 20, 1f);
+                }
+            }
+            catch (Exception e)
+            {
+                if (cfg.LogDebug) Log.Warning("[FarmSense] Ernte-Sound fehlgeschlagen: " + e.Message);
+            }
+        }
+
+        /// <summary>Diagnosezeile (nur mit <c>LogDebug=true</c>) – welcher Ernte-Zweig greift.</summary>
+        internal static void Diag(string text)
+        {
+            if (FarmSenseMain.Config == null || !FarmSenseMain.Config.LogDebug) return;
+            Log.Out("[FarmSense][DIAG] " + text);
+        }
+
 
         /// <summary>
         /// Ertrag wie Vanilla — eigener Nachbau der Rechnung aus <c>GameUtils.HarvestOnAttack</c>
@@ -297,14 +416,24 @@ namespace FarmSense
                     grantingFromMod = true;
                     ok = GameUtils.collectHarvestedItem(ad, iv, count, 1f, false);
                 }
-                catch (Exception) { ok = false; }
+                catch (Exception e)
+                {
+                    ok = false;
+                    if (cfg.LogDebug) Log.Warning("[FarmSense] collectHarvestedItem fehlgeschlagen: " + e.Message);
+                }
                 finally { grantingFromMod = false; }
             }
             if (!ok && entity != null)
             {
+                Diag("Grant " + name + " x" + count + ": Spiel-Weg ohne Ergebnis (ad="
+                    + (ad != null) + ", entity=" + entity.GetType().Name + ") -> Ausweich-Pfad Deliver");
                 List<ItemStack> one = new List<ItemStack>();
                 one.Add(new ItemStack(new ItemValue(iv.type, false), count));
                 Deliver(one, entity as EntityPlayerLocal, entity, cfg);
+            }
+            else if (ok)
+            {
+                Diag("Grant " + name + " x" + count + ": collectHarvestedItem (Inventar/Popup/XP)");
             }
             if (cfg.LogDebug)
                 log += (log.Length > 0 ? ", " : "") + name + " x" + count + (ok ? "" : " (Fallback)");
@@ -342,21 +471,36 @@ namespace FarmSense
                 ItemStack st = drops[i];
                 if (st.IsEmpty()) continue;
                 bool added = false;
+                string stage = "";
 
                 if (ui != null && ui.xui != null && ui.xui.PlayerInventory != null)
                 {
                     try { added = ui.xui.PlayerInventory.AddItem(st, cfg.Harvest_PlayCollectSound); }
-                    catch (Exception) { added = false; }
+                    catch (Exception e)
+                    {
+                        added = false;
+                        stage = "XUiM-Fehler: " + e.Message;
+                    }
+                    if (added) stage = "Inventar (XUiM)";
                 }
                 if (!added && local != null && local.bag != null)
                 {
                     try { added = local.bag.AddItem(st); }
                     catch (Exception) { added = false; }
+                    if (added) stage = "Rucksack (Bag)";
                 }
                 if (!added && GameManager.Instance != null && player != null)
                 {
+                    stage = "BODEN (ItemDropServer)";
                     GameManager.Instance.ItemDropServer(st, player.position, Vector3.zero, player.entityId, 120f, false);
                 }
+
+                // Diagnose: genau die Entscheidung, die auf dem Dedicated Server zum Boden-Drop fuehrte.
+                string itemName = (st.itemValue.ItemClass != null) ? st.itemValue.ItemClass.GetItemName() : "?";
+                Diag("Deliver " + itemName + " x" + st.count + " -> " + (stage.Length > 0 ? stage : "verworfen")
+                    + " | local=" + (local != null) + " ui=" + (ui != null)
+                    + " bag=" + (local != null && local.bag != null)
+                    + " spieler=" + (player != null ? player.GetType().Name + "#" + player.entityId : "null"));
             }
         }
 
