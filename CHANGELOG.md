@@ -5,7 +5,7 @@ Aktuelle Version: `1.0.5`
 ## [1.0.5] – 2026-12-22
 - **Behoben:** Im Multiplayer sehen jetzt auch Mitspieler den richtigen Wachstumsstand (Prozent, Restzeit, Warnhinweise). Bisher stand dort bei jeder wachsenden Pflanze fälschlich „wächst derzeit nicht".
 - **Wichtig:** Host bzw. Server und alle Mitspieler brauchen 1.0.5. Mit einer älteren FarmSense-Version ist der Beitritt zu einem 1.0.5-Host nicht möglich.
-- **Status:** Bereit zum Hochladen (noch nicht auf NexusMods); Test im Multiplayer steht aus
+- **Status:** Auf NexusMods und GitHub veröffentlicht (2026-12-23)
 
 NexusMods-Text (Englisch, zum Kopieren, eine Zeile = ein Stichpunkt):
 
