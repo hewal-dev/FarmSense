@@ -1,6 +1,6 @@
 # FarmSense – Arbeitsprotokoll (Fortsetzung durch jede Session)
 
-**Stand:** 2026-12-22 · Version **1.0.5** (gebaut, Livetest; Multiplayer-Test offen, §4ah) · letzte **veröffentlichte** Version: 1.0.4
+**Stand:** 2026-12-23 · Version **1.0.5** (veröffentlicht auf Nexus Mods und GitHub; im Multiplayer getestet, §4ah)
 **Neuester Stand (2026-11-16):** **Dedicated-Server-Ernte §4ag** — auf dem eigenen DServer fielen die Erträge auf den Boden: der Client schickt die Ernte-Anfrage, der Server entfernt den Block, konnte dem entfernten Spieler aber keine Items ins Inventar geben (`GameUtils.collectHarvestedItem` arbeitet ausschließlich auf dem `EntityPlayerLocal`, Inventar-Sync läuft nur Client → Server). **1.0.4:** Server bestätigt die Ernte, der Client vergibt die Items selbst. Gebaut, Harmony 6/6, **im Spiel auf dem DServer bestätigt** (20:40, Baumwolle + Chrysantheme je 2, kein Boden-Drop) — zweiter Client (Bianca) noch offen.
 **Vorheriger Stand (2026-10-17):** **Samen-Fix §4ae** — die Harvest-Schleife von `GameUtils.HarvestOnAttack` hat Basis-Faktor **0**, nur die Destroy-Schleife **1**; die Mod nutzte für beide 1 und gab dadurch **dreifach** Samen (1,5 statt 0,5 je Beet-Pflanze). Behoben, Version **1.0.3** gebaut und in den Livetest synchronisiert; In-Game-Gegenprobe offen.
 **Arbeitsordner:** `/home/hewal/Hermes/7d2d-v3-mods/FarmSense/` · **Livetest:** `/home/hewal/7 Days/0 einzelne mods/FarmSense/`
@@ -1218,7 +1218,7 @@ Alter Client (≤ 1.0.4) + Host 1.0.5 = Beitritt abgelehnt. Client 1.0.5 + alter
 „Host braucht FarmSense 1.0.5" (geprüft über `NetPackageManager.PackageMappings`, es wird nichts gesendet).
 
 **Geprüft:** Build, 6/6 Harmony-Ziele, Paket-Rundlauf write → read (Mono-Prüfstand, ohne Paketkopf).
-**Offen:** echter Multiplayer-Test mit 1.0.5 auf beiden Seiten; Veröffentlichung auf Nexus/GitHub.
+**Getestet:** Multiplayer mit 1.0.5 auf beiden Seiten (Hewal, 23.12.2026). **Veröffentlicht:** Nexus Mods und GitHub, 23.12.2026.
 
 ## 5. Testanleitung (offen – von Hewal durchzuführen)
 
