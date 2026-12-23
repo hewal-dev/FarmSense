@@ -1,6 +1,18 @@
 # Changelog – FarmSense
 
-Aktuelle Version: `1.0.4`
+Aktuelle Version: `1.0.5`
+
+## [1.0.5] – 2026-12-22
+- **Behoben:** Im Multiplayer sehen jetzt auch Mitspieler den richtigen Wachstumsstand (Prozent, Restzeit, Warnhinweise). Bisher stand dort bei jeder wachsenden Pflanze fälschlich „wächst derzeit nicht".
+- **Wichtig:** Host bzw. Server und alle Mitspieler brauchen 1.0.5. Mit einer älteren FarmSense-Version ist der Beitritt zu einem 1.0.5-Host nicht möglich.
+- **Status:** Bereit zum Hochladen (noch nicht auf NexusMods); Test im Multiplayer steht aus
+
+NexusMods-Text (Englisch, zum Kopieren, eine Zeile = ein Stichpunkt):
+
+```text
+Fixed: Players who join a game now see the correct growth (percentage, time left, warnings) instead of "not growing right now".
+Important: The host or server and all players need 1.0.5. Older FarmSense versions cannot join a 1.0.5 host.
+```
 
 ## [1.0.4] – 2026-12-10
 - **Behoben:** Auf dedizierten Servern landet die Ernte per `E` nun direkt im eigenen Inventar (inklusive Anzeige und Erfahrungspunkten) statt auf dem Boden zu droppen.

@@ -154,6 +154,12 @@ namespace FarmSense
                 return true;
             }
 
+            if (info.Pending)
+            {
+                AddDetail(ref detail, "\u2026");
+                return true;
+            }
+
             AddDetail(ref detail, Localization.Get("farmSenseWarnUnknownShort"));
             return true;
         }
@@ -215,6 +221,7 @@ namespace FarmSense
                 body = string.Format(Localization.Get("farmSenseGrowing"), info.DisplayName,
                     Mathf.RoundToInt(info.Percent * 100f), HudSystem.TimeString(info.SecondsLeft));
             else if (!string.IsNullOrEmpty(info.WarnKey)) body = string.Format(Localization.Get(info.WarnKey), info.DisplayName);
+            else if (info.Pending) body = info.DisplayName;
             else body = string.Format(Localization.Get("farmSenseWarnUnknown"), info.DisplayName);
 
             // Baeume sind von der E-Ernte ausgenommen: Info anzeigen, aber keinen Tasten-Hinweis.

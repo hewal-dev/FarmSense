@@ -59,7 +59,7 @@ harvest.
    **Do not add `0Harmony.dll` here:** the game ships Harmony itself in `<Mods>/0_TFP_Harmony/`
    (Harmony 2.13) and an extra copy inside a mod folder can produce errors at startup.
 3. **Disable EAC** (Easy Anti-Cheat) for the game - required for any Harmony mod.
-4. Start the game. `[FarmSense] Version 1.0.0 wird geladen ...` appears in the client log.
+4. Start the game. `[FarmSense] Version 1.0.5 wird geladen ...` appears in the client log.
 
 Multiplayer: client and server must run the **same mod version**. The harvest request is sent from
 the client to the host or server and the wild growth system runs on the hosting side.
@@ -169,9 +169,9 @@ not supported. Universal compatibility with every UI or farming mod is not guara
 
 ## Known issues
 
-- **Multiplayer has not been play-tested yet.** The harvest request is sent from the client to the
-  host or server, and wild growth runs on the hosting side. Install the same version on the host or
-  server and on every client.
+- **Multiplayer: every player and the host or server must run the same version.** The harvest
+  request and the growth sync are exchanged between client and host/server; an older version cannot
+  join a 1.0.5 host. The dedicated server harvest was play-tested with a single client.
 - **Experience and challenge progress** for harvesting are not credited by the `E` harvest yet. Use
   the normal melee harvest if you need quest or challenge progress.
 - **Biome decoration** for wild crops only applies to worlds generated with the mod installed.
@@ -192,6 +192,8 @@ FarmSense/
 ├── src/FarmSenseHudController.cs    XUi controller (global namespace, resolved by reflection)
 ├── src/HarvestLogic.cs              Harvest from the vanilla drop tables
 ├── src/NetPackageFarmSenseHarvest.cs Client -> host/server harvest request
+├── src/GrowthSync.cs                Sends growth state to joining clients
+├── src/NetPackageFarmSenseGrowth.cs Growth state packet for multiplayer clients
 ├── src/WildGrowthSystem.cs          Wild crop regrowth in existing worlds
 ├── src/HarvestDiagnostics*.cs       Diagnostics used while LogDebug is enabled
 ├── Config/                          Biome decoration, block tweak, XUi modlet, localization

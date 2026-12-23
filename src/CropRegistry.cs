@@ -60,6 +60,8 @@ namespace FarmSense
         public string BlockName = "";
         public string DisplayName = "";
         public string WarnKey = "";
+        /// <summary>Mitspieler: Der Host hat den Wachstumsstand (noch) nicht geliefert – keine Aussage moeglich.</summary>
+        public bool Pending;
     }
 
     /// <summary>
@@ -405,13 +407,28 @@ namespace FarmSense
                 return info;
             }
 
-            double rest = RemainingInStage(world, pos, bv);
+            double rest;
+            string warnKey = null;
+            if (world.IsRemote())
+            {
+                // Mitspieler: Der Ticker laeuft nur beim Host/Server, deshalb dort nachfragen.
+                bool hostOutdated;
+                if (!GrowthSync.TryGet(world, pos, bv.type, out rest, out warnKey, out hostOutdated))
+                {
+                    info.Pending = true;
+                    info.SecondsLeft = info.SecondsTotal;
+                    if (hostOutdated && FarmSenseMain.Config.Hud_ShowWarnings) info.WarnKey = "farmSenseWarnHost";
+                    return info;
+                }
+            }
+            else rest = RemainingInStage(world, pos, bv);
+
             if (rest < 0)
             {
                 info.Growing = false;
                 info.SecondsLeft = info.SecondsTotal;
                 info.Percent = 0f;
-                if (FarmSenseMain.Config.Hud_ShowWarnings) info.WarnKey = WarnReason(world, pos, bv);
+                if (FarmSenseMain.Config.Hud_ShowWarnings) info.WarnKey = warnKey ?? WarnReason(world, pos, bv);
             }
             else
             {
@@ -462,7 +479,7 @@ namespace FarmSense
         }
 
         /// <summary>Grund, warum eine Pflanze nicht waechst (Lokalisierungsschluessel).</summary>
-        static string WarnReason(World world, Vector3i pos, BlockValue bv)
+        internal static string WarnReason(World world, Vector3i pos, BlockValue bv)
         {
             BlockPlantGrowing pg = bv.Block as BlockPlantGrowing;
             if (pg == null) return "farmSenseWarnUnknown";

@@ -1,6 +1,6 @@
 # FarmSense – Arbeitsprotokoll (Fortsetzung durch jede Session)
 
-**Stand:** 2026-11-16 · Version **1.0.4** (gebaut; **DServer-Ernte im Spiel bestätigt**; zweiter Client offen) · letzte **veröffentlichte** Version: 1.0.3
+**Stand:** 2026-12-22 · Version **1.0.5** (gebaut, Livetest; Multiplayer-Test offen, §4ah) · letzte **veröffentlichte** Version: 1.0.4
 **Neuester Stand (2026-11-16):** **Dedicated-Server-Ernte §4ag** — auf dem eigenen DServer fielen die Erträge auf den Boden: der Client schickt die Ernte-Anfrage, der Server entfernt den Block, konnte dem entfernten Spieler aber keine Items ins Inventar geben (`GameUtils.collectHarvestedItem` arbeitet ausschließlich auf dem `EntityPlayerLocal`, Inventar-Sync läuft nur Client → Server). **1.0.4:** Server bestätigt die Ernte, der Client vergibt die Items selbst. Gebaut, Harmony 6/6, **im Spiel auf dem DServer bestätigt** (20:40, Baumwolle + Chrysantheme je 2, kein Boden-Drop) — zweiter Client (Bianca) noch offen.
 **Vorheriger Stand (2026-10-17):** **Samen-Fix §4ae** — die Harvest-Schleife von `GameUtils.HarvestOnAttack` hat Basis-Faktor **0**, nur die Destroy-Schleife **1**; die Mod nutzte für beide 1 und gab dadurch **dreifach** Samen (1,5 statt 0,5 je Beet-Pflanze). Behoben, Version **1.0.3** gebaut und in den Livetest synchronisiert; In-Game-Gegenprobe offen.
 **Arbeitsordner:** `/home/hewal/Hermes/7d2d-v3-mods/FarmSense/` · **Livetest:** `/home/hewal/7 Days/0 einzelne mods/FarmSense/`
@@ -1199,6 +1199,26 @@ Release auf `false` (Build + Sync), danach Release-ZIP + Nexus/GitHub-Update.
 (der Server hält nur eine Kopie des Inventars, `doSendLocalInventory`). Der Server bleibt für
 Blockentfernung und Distanzprüfung autoritativ; ein manipulierter Client könnte sich Items geben, was er
 in Vanilla über sein Inventar ohnehin kann.
+
+## 4ah. Mitspieler sahen „wächst derzeit nicht" — Wachstum kommt jetzt vom Host (2026-12-22, Version 1.0.5)
+
+**Hewals Befund (Screenshot, V 3.5.0 b16):** Als Client bei einem Kumpel (Host) zeigt eine wachsende Pilzpflanze
+(Stufe 2/3) „Pilzsporen: wächst derzeit nicht". Client-Log `output_log_client__2026-12-22__17-13-19.txt`: FarmSense 1.0.4,
+`StartAsClient`.
+
+**Ursache (IL V 3.5.0):** `BlockPlantGrowing::OnBlockAdded` ruft `addScheduledTick` nur bei `!_world.IsRemote()` auf.
+`scheduledTicksDict` enthält auf dem Client daher keine Pflanzen; `RemainingInStage` liefert dort immer −1.
+
+**Fix:** `NetPackageFarmSenseGrowth` (Anfrage Client → Server, Antwort Server → Client: Restzeit der Stufe + Warncode)
+und `GrowthSync` (Anfrage je Pflanze alle 3 s, dazwischen lokales Herunterzählen). Bis zur Antwort steht „…" im Feld.
+Solo, Host und DServer rechnen unverändert direkt mit dem Ticker.
+
+**Versionsmix:** `NetPackageManager::IdMappingsReceived` trennt einen Client, der einen Pakettyp des Hosts nicht kennt.
+Alter Client (≤ 1.0.4) + Host 1.0.5 = Beitritt abgelehnt. Client 1.0.5 + alter Host = Beitritt möglich, Hinweis
+„Host braucht FarmSense 1.0.5" (geprüft über `NetPackageManager.PackageMappings`, es wird nichts gesendet).
+
+**Geprüft:** Build, 6/6 Harmony-Ziele, Paket-Rundlauf write → read (Mono-Prüfstand, ohne Paketkopf).
+**Offen:** echter Multiplayer-Test mit 1.0.5 auf beiden Seiten; Veröffentlichung auf Nexus/GitHub.
 
 ## 5. Testanleitung (offen – von Hewal durchzuführen)
 

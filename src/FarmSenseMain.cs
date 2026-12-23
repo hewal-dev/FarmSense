@@ -10,7 +10,7 @@ namespace FarmSense
     public class FarmSenseMain : IModApi
     {
         public const string HarmonyId = "de.elternvszombies.farmsense";
-        public const string Version = "1.0.4";
+        public const string Version = "1.0.5";
 
         public static FarmSenseConfig Config = new FarmSenseConfig();
 
